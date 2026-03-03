@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Oceania: Survival of the Fittest</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #020617;
+            font-family: 'Inter', sans-serif;
+            color: #f8fafc;
+            user-select: none;
+        }
+        canvas {
+            display: block;
+            background: #020617;
+        }
+        .control-container {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            z-index: 50;
+            transition: transform 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .minimized {
+            transform: translateX(-360px);
+        }
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.4);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 1rem;
+            width: 340px;
+        }
+        .toggle-btn {
+            position: absolute;
+            left: 350px;
+            top: 0;
+            background: rgba(15, 23, 42, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: white;
+            padding: 10px;
+            border-radius: 50%;
+            cursor: pointer;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+            transition: all 0.3s;
+        }
+        .toggle-btn:hover { background: #1e293b; scale: 1.1; }
+        
+        .color-dot {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            border: 2px solid transparent;
+            cursor: pointer;
+            transition: all 0.2s;
+            position: relative;
+        }
+        .color-dot.selected {
+            border-color: white;
+            box-shadow: 0 0 10px currentColor;
+        }
+        .color-dot.taken {
+            opacity: 0.1;
+            cursor: not-allowed;
+            pointer-events: none;
+        }
+
+        @keyframes win-pulse {
+            0% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.05); opacity: 0.8; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .win-glow {
+            text-shadow: 0 0 20px rgba(16, 185, 129, 0.8);
+            animation: win-pulse 2s infinite;
+        }
+        
+        input {
+            background: rgba(0, 0, 0, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            transition: border-color 0.2s;
+        }
+        input:focus {
+            outline: none;
+            border-color: rgba(251, 191, 36, 0.5);
+        }
+        
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 10px; }
+
+        .action-btn {
+            transition: all 0.2s;
+            background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        .action-btn:hover {
+            background: rgba(255,255,255,0.15);
+            border-color: rgba(255,255,255,0.2);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="control-panel" class="control-container">
+        <button id="minimize-btn" class="toggle-btn">
+            <svg id="min-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m15 18-6-6 6-6"/>
+            </svg>
+        </button>
+
+        <div id="glass-ui" class="glass-panel p-5 shadow-2xl transition-all max-h-[95vh] overflow-y-auto">
+            <div class="mb-4 flex justify-between items-end border-b border-white/5 pb-3">
+                <div>
+                    <h1 class="text-xs font-black uppercase tracking-[0.2em] text-amber-400">Survival Race</h1>
+                    <p class="text-[9px] text-slate-400 font-bold uppercase mt-0.5">Local Multiplayer Arena</p>
+                </div>
+                <div class="text-right">
+                    <p class="text-[8px] text-slate-500 uppercase font-black">House Rake: 5%</p>
+                </div>
+            </div>
+
+            <!-- Leaderboard Section -->
+            <div id="leaderboard-section" class="mb-5 space-y-1.5 bg-white/5 rounded-lg p-3">
+                <p class="text-[8px] font-black uppercase text-slate-400 tracking-widest mb-1">Session Leaderboard</p>
+                <div id="leaderboard-content" class="space-y-1 text-[10px] font-bold">
+                    <!-- Loaded via JS -->
+                </div>
+            </div>
+
+            <!-- Player Selection Section -->
+            <div id="betting-controls" class="space-y-4">
+                <div id="player-slots" class="space-y-4">
+                    <!-- 4 Player Slots -->
+                    <template id="player-slot-template">
+                        <div class="player-slot space-y-2 p-3 rounded-lg bg-white/5 border border-white/5">
+                            <div class="flex justify-between items-center mb-1">
+                                <span class="player-id-label text-[9px] font-black uppercase text-slate-500">Player {id}</span>
+                                <div class="flex items-center gap-3">
+                                    <div class="flex items-center gap-1 bg-black/30 px-2 py-0.5 rounded border border-white/5">
+                                        <span class="text-[8px] text-emerald-500 font-bold">$</span>
+                                        <span class="player-balance-val text-[10px] font-mono font-bold text-white">0</span>
+                                    </div>
+                                    <div class="flex gap-1.5 color-picker" data-player="{idx}">
+                                        <div class="color-dot bg-[#fbbf24]" data-color="gold"></div>
+                                        <div class="color-dot bg-[#a855f7]" data-color="purple"></div>
+                                        <div class="color-dot bg-[#f43f5e]" data-color="red"></div>
+                                        <div class="color-dot bg-[#10b981]" data-color="green"></div>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="flex gap-2">
+                                <input type="text" placeholder="Name..." class="player-name flex-grow rounded px-2 py-1.5 text-[10px] font-bold text-white" maxlength="12">
+                                <button title="Top Up $500" class="topup-btn action-btn px-2 rounded text-emerald-400 text-xs font-bold">+</button>
+                                <button title="Cashout and Leave" class="cashout-btn action-btn px-2 rounded text-rose-400 text-[8px] font-black uppercase tracking-tighter">OUT</button>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+
+                <div class="pt-2 border-t border-white/10 space-y-3">
+                    <div class="flex justify-between items-center">
+                        <label class="text-[9px] uppercase font-black text-slate-400">Match Buy-in</label>
+                        <span class="text-[8px] font-bold text-slate-500">(All players pay this)</span>
+                    </div>
+                    <div class="flex gap-2">
+                        <div class="relative w-full">
+                            <span class="absolute left-3 top-1/2 -translate-y-1/2 text-[10px] text-emerald-400 font-bold">$</span>
+                            <input type="number" id="buy-in-amount" value="50" min="10" step="10" class="bg-slate-900/60 border border-white/10 rounded pl-6 pr-3 py-2 w-full text-xs font-bold focus:outline-none focus:border-amber-500">
+                        </div>
+                    </div>
+                    
+                    <div class="grid grid-cols-2 gap-2 text-center bg-black/20 rounded p-2 border border-white/5">
+                        <div>
+                            <p class="text-[8px] text-slate-500 uppercase font-black">Total Pot</p>
+                            <p id="total-pot-display" class="text-xs font-bold text-white">$200</p>
+                        </div>
+                        <div>
+                            <p class="text-[8px] text-slate-500 uppercase font-black">Winner Gets</p>
+                            <p id="winner-payout-display" class="text-xs font-bold text-emerald-400">$190</p>
+                        </div>
+                    </div>
+                </div>
+
+                <button id="start-btn" class="w-full py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black uppercase tracking-widest rounded-md transition-all disabled:opacity-20 disabled:cursor-not-allowed">
+                    Start Survival Race
+                </button>
+            </div>
+
+            <!-- Race Progress Section -->
+            <div id="race-status" class="hidden space-y-4 mt-4 pt-4 border-t border-white/20">
+                <div class="text-center">
+                    <p class="text-[9px] uppercase font-black text-amber-500 tracking-[0.3em] mb-3">Live Race Tracking</p>
+                </div>
+                <div id="status-grid" class="grid grid-cols-2 gap-2 text-[9px] font-bold uppercase">
+                    <!-- Status items populated by JS -->
+                </div>
+            </div>
+
+            <!-- Victory Screen -->
+            <div id="round-result" class="hidden mt-4 pt-4 border-t border-white/20 text-center">
+                <p id="result-title" class="text-xs font-black uppercase tracking-[0.2em] mb-1 text-emerald-400"></p>
+                <p id="result-desc" class="text-2xl font-black uppercase mb-3 win-glow"></p>
+                
+                <div class="bg-black/30 rounded p-3 mb-4 space-y-1 text-[10px] text-left border border-white/5">
+                    <div class="flex justify-between border-b border-white/5 pb-1 mb-1">
+                        <span class="text-slate-500">Total Pot:</span>
+                        <span id="res-total-pot" class="font-mono text-white"></span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-500">House Fee (5%):</span>
+                        <span id="res-house-fee" class="font-mono text-rose-400"></span>
+                    </div>
+                    <div class="flex justify-between font-black text-emerald-400 pt-1">
+                        <span>Net Winnings:</span>
+                        <span id="res-net-win"></span>
+                    </div>
+                </div>
+
+                <button id="play-again-btn" class="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black uppercase tracking-widest rounded border border-white/10 transition-all">
+                    Next Round / Rematch
+                </button>
+            </div>
+
+            <div class="pt-4 mt-4 border-t border-white/5 space-y-2">
+                <div class="flex justify-between items-center opacity-50">
+                    <span class="text-[8px] uppercase font-bold text-slate-500">Live Population</span>
+                    <span id="live-fish-val" class="text-[10px] font-mono text-slate-300">0</span>
+                </div>
+            </div>
+            
+            <button id="reset-balance-btn" class="w-full mt-4 py-1 text-[8px] text-slate-500 hover:text-slate-300 uppercase font-bold tracking-widest transition-colors">Global Reset</button>
+        </div>
+    </div>
+
+    <canvas id="simCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('simCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Globals & State
+        let width, height;
+        let fish = [];
+        let predators = [];
+        let particles = [];
+        let killParticles = []; 
+        let parallaxElements = [];
+        let isRoundActive = false;
+        let isMinimized = false;
+
+        let players = [
+            { id: 1, name: 'Darwin', color: null, balance: 1000 },
+            { id: 2, name: 'Troy', color: null, balance: 1000 },
+            { id: 3, name: 'Elias', color: null, balance: 1000 },
+            { id: 4, name: 'Jaydon', color: null, balance: 1000 }
+        ];
+
+        const HOUSE_RAKE = 0.05;
+        const FISH_SPEED = 2.2;
+        const PRED_CRUISE_SPEED = 1.4; 
+        const PRED_HUNT_SPEED = 4.8;   
+        const SPEED_LERP_FACTOR = 0.03;
+        const EAT_RADIUS = 20; 
+        const DIGESTION_DURATION = 400; 
+        const FIXED_PREDATOR_COUNT = 6; 
+        
+        const COLORS = {
+            gold: '#fbbf24',
+            purple: '#a855f7',
+            red: '#f43f5e',
+            green: '#10b981'
+        };
+
+        // Utility Classes
+        class Vector {
+            constructor(x, y) { this.x = x; this.y = y; }
+            add(v) { this.x += v.x; this.y += v.y; return this; }
+            sub(v) { this.x -= v.x; this.y -= v.y; return this; }
+            mult(n) { this.x *= n; this.y *= n; return this; }
+            div(n) { this.x /= n; this.y /= n; return this; }
+            mag() { return Math.sqrt(this.x * this.x + this.y * this.y); }
+            normalize() { const m = this.mag(); if (m > 0) this.div(m); return this; }
+            limit(max) { if (this.mag() > max) { this.normalize(); this.mult(max); } return this; }
+            dist(v) { return Math.sqrt((this.x - v.x) ** 2 + (this.y - v.y) ** 2); }
+            copy() { return new Vector(this.x, this.y); }
+            setMag(n) { return this.normalize().mult(n); }
+        }
+
+        class KillParticle {
+            constructor(x, y) {
+                this.pos = new Vector(x, y);
+                this.vel = new Vector(Math.random() * 0.4 - 0.2, Math.random() * 0.2 - 0.05);
+                this.life = 180; 
+                this.size = Math.random() * 3 + 1.5;
+                this.color = `rgba(${Math.floor(Math.random() * 40 + 70)}, 0, 0,`;
+            }
+            update() { this.pos.add(this.vel); this.life--; }
+            draw() {
+                const alpha = Math.min(this.life / 200, 0.3);
+                ctx.save();
+                ctx.fillStyle = this.color + alpha + ")";
+                ctx.beginPath(); ctx.arc(this.pos.x, this.pos.y, this.size, 0, Math.PI * 2); ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        class Particle {
+            constructor() { this.reset(); }
+            reset() {
+                this.pos = new Vector(Math.random() * width, Math.random() * height + height);
+                this.type = Math.random() > 0.8 ? 'bubble' : 'snow';
+                this.size = this.type === 'bubble' ? Math.random() * 3 + 2 : Math.random() * 1.5;
+                this.speed = this.type === 'bubble' ? Math.random() * 1 + 0.5 : Math.random() * 0.3 + 0.1;
+                this.alpha = this.type === 'bubble' ? Math.random() * 0.3 + 0.1 : Math.random() * 0.4 + 0.2;
+                this.drift = Math.random() * 0.5 - 0.25;
+                if (this.type === 'snow') this.pos.y = Math.random() * height; 
+            }
+            update() {
+                this.pos.y -= this.speed; this.pos.x += this.drift;
+                if (this.pos.y < -20) this.reset();
+            }
+            draw() {
+                ctx.save(); ctx.globalAlpha = this.alpha; ctx.fillStyle = "#ffffff";
+                ctx.beginPath(); ctx.arc(this.pos.x, this.pos.y, this.size, 0, Math.PI * 2); ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        class ParallaxSilhouette {
+            constructor(layer) { this.layer = layer; this.reset(); this.pos.x = Math.random() * width; }
+            reset() {
+                this.type = Math.random() > 0.5 ? 'seaweed' : 'rock';
+                this.pos = new Vector(-100, height);
+                this.scale = this.layer === 1 ? 0.6 : 1.0;
+                this.speed = this.layer === 1 ? 0.15 : 0.25;
+                this.color = this.layer === 1 ? 'rgba(15, 23, 42, 0.3)' : 'rgba(7, 12, 28, 0.4)';
+                this.width = (Math.random() * 20 + 30) * this.scale;
+                this.height = (Math.random() * 100 + 150) * this.scale;
+                this.swayOffset = Math.random() * Math.PI * 2;
+            }
+            update() { this.pos.x += this.speed; if (this.pos.x > width + 100) this.pos.x = -150; }
+            draw() {
+                ctx.save(); ctx.fillStyle = this.color;
+                if (this.type === 'seaweed') {
+                    const sway = Math.sin(Date.now() / 1000 + this.swayOffset) * 15 * this.scale;
+                    ctx.beginPath(); ctx.moveTo(this.pos.x, this.pos.y);
+                    ctx.quadraticCurveTo(this.pos.x + sway, this.pos.y - this.height / 2, this.pos.x, this.pos.y - this.height);
+                    ctx.lineTo(this.pos.x + 10 * this.scale, this.pos.y - this.height);
+                    ctx.quadraticCurveTo(this.pos.x + 10 * this.scale + sway, this.pos.y - this.height / 2, this.pos.x + 10 * this.scale, this.pos.y); ctx.fill();
+                } else {
+                    ctx.beginPath(); ctx.moveTo(this.pos.x - this.width, this.pos.y); ctx.lineTo(this.pos.x, this.pos.y - this.height * 0.4); ctx.lineTo(this.pos.x + this.width, this.pos.y); ctx.fill();
+                }
+                ctx.restore();
+            }
+        }
+
+        class Agent {
+            constructor(x, y, color) {
+                this.pos = new Vector(x, y);
+                this.vel = new Vector(Math.random() * 2 - 1, Math.random() * 2 - 1);
+                this.acc = new Vector(0, 0);
+                this.maxSpeed = FISH_SPEED;
+                this.maxForce = 0.15;
+                this.color = color;
+                this.wiggle = Math.random() * 10;
+                this.rotation = Math.random() * Math.PI * 2;
+            }
+            applyForce(force) { this.acc.add(force); }
+            edges() {
+                if (this.pos.x < 0) this.pos.x = width; else if (this.pos.x > width) this.pos.x = 0;
+                if (this.pos.y < 0) this.pos.y = height; else if (this.pos.y > height) this.pos.y = 0;
+            }
+            update() {
+                this.pos.add(this.vel); this.vel.add(this.acc); this.vel.limit(this.maxSpeed); this.acc.mult(0);
+                this.wiggle += this.vel.mag() * 0.15;
+                if (this.vel.mag() > 0.1) {
+                    let targetRotation = Math.atan2(this.vel.y, this.vel.x);
+                    let diff = targetRotation - this.rotation;
+                    while (diff < -Math.PI) diff += Math.PI * 2;
+                    while (diff > Math.PI) diff -= Math.PI * 2;
+                    this.rotation += diff * 0.12; 
+                }
+            }
+        }
+
+        class Fish extends Agent {
+            constructor(x, y, racerColor = null) {
+                super(x, y, racerColor ? racerColor : '#38bdf8');
+                this.racerKey = null;
+                this.isContestant = !!racerColor;
+                this.maxSpeed = racerColor ? FISH_SPEED + 0.6 : FISH_SPEED + (Math.random() * 0.4);
+            }
+            flock(boids, predators) {
+                let sep = this.separate(boids).mult(2.5);
+                let ali = this.align(boids).mult(1.0);
+                let coh = this.cohesion(boids).mult(0.8);
+                let flee = this.flee(predators).mult(5.0);
+                this.applyForce(sep); this.applyForce(ali); this.applyForce(coh); this.applyForce(flee);
+            }
+            separate(boids) {
+                let steer = new Vector(0, 0), count = 0;
+                for (let other of boids) {
+                    let d = this.pos.dist(other.pos);
+                    if (d > 0 && d < 24) { steer.add(this.pos.copy().sub(other.pos).normalize().div(d)); count++; }
+                }
+                if (count > 0) steer.div(count).normalize().mult(this.maxSpeed).sub(this.vel).limit(this.maxForce * 1.5);
+                return steer;
+            }
+            align(boids) {
+                let sum = new Vector(0, 0), count = 0;
+                for (let other of boids) {
+                    let d = this.pos.dist(other.pos);
+                    if (d > 0 && d < 70) { sum.add(other.vel); count++; }
+                }
+                if (count > 0) return sum.div(count).normalize().mult(this.maxSpeed).sub(this.vel).limit(this.maxForce);
+                return new Vector(0, 0);
+            }
+            cohesion(boids) {
+                let sum = new Vector(0, 0), count = 0;
+                for (let other of boids) {
+                    let d = this.pos.dist(other.pos);
+                    if (d > 0 && d < 70) { sum.add(other.pos); count++; }
+                }
+                if (count > 0) return this.seek(sum.div(count));
+                return new Vector(0, 0);
+            }
+            flee(predators) {
+                let steer = new Vector(0, 0), count = 0;
+                for (let p of predators) {
+                    let d = this.pos.dist(p.pos);
+                    if (d < 110) { steer.add(this.pos.copy().sub(p.pos).normalize().mult(this.maxSpeed * 2.2)); count++; }
+                }
+                if (count > 0) steer.div(count).limit(this.maxForce * 4);
+                return steer;
+            }
+            seek(target) { return target.copy().sub(this.pos).normalize().mult(this.maxSpeed).sub(this.vel).limit(this.maxForce); }
+            draw() {
+                const w = Math.sin(this.wiggle) * 0.4;
+                ctx.save(); ctx.translate(this.pos.x, this.pos.y); ctx.rotate(this.rotation);
+                if (this.isContestant) {
+                    const time = Date.now() / 150;
+                    const pulse = Math.sin(time) * 12;
+                    ctx.shadowColor = this.color;
+                    ctx.shadowBlur = 35 + pulse;
+                    ctx.fillStyle = this.color;
+                    ctx.beginPath(); ctx.ellipse(0, 0, 8, 4, 0, 0, Math.PI * 2); ctx.fill();
+                    ctx.shadowBlur = 55 + pulse; ctx.fill();
+                    ctx.shadowBlur = 0; ctx.fillStyle = 'white'; ctx.globalAlpha = 0.4;
+                    ctx.beginPath(); ctx.ellipse(0, 0, 4, 1.5, 0, 0, Math.PI * 2); ctx.fill();
+                    ctx.globalAlpha = 1.0;
+                } else {
+                    ctx.fillStyle = this.color;
+                    ctx.beginPath(); ctx.ellipse(0, 0, 7, 3, 0, 0, Math.PI * 2); ctx.fill();
+                }
+                ctx.fillStyle = this.color;
+                ctx.beginPath(); ctx.moveTo(-5, 0); ctx.quadraticCurveTo(-9, w * 5, -13, w * 10); ctx.lineTo(-13, -w * 10); ctx.quadraticCurveTo(-9, -w * 5, -5, 0); ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        class Predator extends Agent {
+            constructor(x, y) {
+                super(x, y, '#fb7185');
+                this.maxSpeed = PRED_CRUISE_SPEED; 
+                this.targetMaxSpeed = PRED_CRUISE_SPEED;
+                this.maxForce = 0.12; 
+                this.currentTarget = null;
+                this.chaseTimer = 0;
+                this.stomach = 0;
+                this.isFull = false;
+                this.digestionTimer = 0;
+                this.wanderTheta = Math.random() * Math.PI * 2;
+                this.reEvalTimer = 0;
+            }
+            update() { this.maxSpeed += (this.targetMaxSpeed - this.maxSpeed) * SPEED_LERP_FACTOR; super.update(); }
+            behave(boids, others) {
+                let sep = this.separate(others).mult(3.0); this.applyForce(sep);
+                if (this.isFull) {
+                    this.targetMaxSpeed = PRED_CRUISE_SPEED * 0.6;
+                    let wander = this.wander().mult(1.0); this.applyForce(wander);
+                    this.digestionTimer--;
+                    if (this.digestionTimer <= 0) { this.isFull = false; this.stomach = 0; this.targetMaxSpeed = PRED_CRUISE_SPEED; }
+                } else {
+                    let hunt = this.hunt(boids).mult(2.5); this.applyForce(hunt);
+                }
+            }
+            wander() {
+                this.wanderTheta += (Math.random() * 2 - 1) * 0.2;
+                let circlePos = this.vel.copy().setMag(80);
+                let offset = new Vector(25 * Math.cos(this.wanderTheta + Math.atan2(this.vel.y, this.vel.x)), 25 * Math.sin(this.wanderTheta + Math.atan2(this.vel.y, this.vel.x)));
+                return circlePos.add(offset).limit(this.maxForce);
+            }
+            hunt(boids) {
+                this.reEvalTimer++;
+                const needsTarget = !this.currentTarget || !boids.includes(this.currentTarget) || this.chaseTimer > 240;
+                if (needsTarget || this.reEvalTimer > 30) {
+                    let closest = null, minDist = Infinity;
+                    for (let f of boids) {
+                        let d = this.pos.dist(f.pos);
+                        if (d < minDist) { minDist = d; closest = f; }
+                    }
+                    this.currentTarget = closest; this.reEvalTimer = 0;
+                    if (needsTarget) this.chaseTimer = 0;
+                }
+                if (this.currentTarget) {
+                    this.targetMaxSpeed = PRED_HUNT_SPEED; this.chaseTimer++;
+                    if (this.pos.dist(this.currentTarget.pos) < EAT_RADIUS) {
+                        const idx = fish.indexOf(this.currentTarget);
+                        if (idx > -1) {
+                            spawnKillCloud(this.currentTarget.pos.x, this.currentTarget.pos.y);
+                            fish.splice(idx, 1);
+                            checkRaceStatus();
+                        }
+                        this.stomach++; this.currentTarget = null; this.chaseTimer = 0;
+                        if (this.stomach >= 3) { this.isFull = true; this.digestionTimer = DIGESTION_DURATION; }
+                        else this.targetMaxSpeed = PRED_CRUISE_SPEED;
+                        return new Vector(0,0);
+                    }
+                    return this.seek(this.currentTarget.pos);
+                } else this.targetMaxSpeed = PRED_CRUISE_SPEED;
+                return new Vector(0, 0);
+            }
+            separate(others) {
+                let steer = new Vector(0, 0), count = 0;
+                for (let other of others) {
+                    let d = this.pos.dist(other.pos);
+                    if (d > 0 && d < 100) { steer.add(this.pos.copy().sub(other.pos).normalize().div(d)); count++; }
+                }
+                if (count > 0) steer.div(count).normalize().mult(this.maxSpeed).sub(this.vel).limit(this.maxForce);
+                return steer;
+            }
+            seek(target) { return target.copy().sub(this.pos).normalize().mult(this.maxSpeed).sub(this.vel).limit(this.maxForce); }
+            draw() {
+                const w = Math.sin(this.wiggle * 0.7) * 0.3;
+                ctx.save(); ctx.translate(this.pos.x, this.pos.y); ctx.rotate(this.rotation);
+                ctx.fillStyle = this.isFull ? '#94a3b8' : this.color;
+                ctx.shadowBlur = (!this.isFull && this.currentTarget) ? 25 : 15;
+                ctx.shadowColor = (!this.isFull && this.currentTarget) ? 'rgba(251, 113, 133, 0.6)' : (this.isFull ? 'rgba(148, 163, 184, 0.2)' : 'rgba(251, 113, 133, 0.3)');
+                ctx.beginPath(); ctx.moveTo(18, 0); ctx.bezierCurveTo(10, -8, -5, -6, -12, 0); ctx.bezierCurveTo(-5, 6, 10, 8, 18, 0); ctx.fill();
+                ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(-8, -14); ctx.lineTo(-5, -5); ctx.fill();
+                ctx.beginPath(); ctx.moveTo(-12, 0); ctx.lineTo(-24 + (w*4), -10 + (w*10)); ctx.lineTo(-20, 0); ctx.lineTo(-24 + (w*4), 10 - (w*10)); ctx.closePath(); ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        // Logic Functions
+        function initPlayerSlots() {
+            const container = document.getElementById('player-slots');
+            const template = document.getElementById('player-slot-template');
+            if (!container || !template) return;
+
+            container.innerHTML = '';
+            for (let i = 1; i <= 4; i++) {
+                const clone = template.content.cloneNode(true);
+                const slot = clone.querySelector('.player-slot');
+                slot.querySelector('.player-id-label').innerText = `Slot ${i}`;
+                
+                const picker = slot.querySelector('.color-picker');
+                picker.setAttribute('data-player', i-1);
+                
+                const balanceDisplay = slot.querySelector('.player-balance-val');
+                balanceDisplay.innerText = players[i-1].balance.toLocaleString();
+
+                const input = slot.querySelector('.player-name');
+                input.value = players[i-1].name || `Player ${i}`;
+                input.addEventListener('change', (e) => {
+                    players[i-1].name = e.target.value || `Player ${i}`;
+                    updateLeaderboard();
+                });
+                
+                const dots = slot.querySelectorAll('.color-dot');
+                dots.forEach(dot => {
+                    dot.addEventListener('click', () => assignColor(i-1, dot.getAttribute('data-color')));
+                });
+
+                // Top Up logic
+                slot.querySelector('.topup-btn').onclick = () => {
+                    players[i-1].balance += 500;
+                    updateUIState();
+                    updateLeaderboard();
+                };
+
+                // Cashout logic
+                slot.querySelector('.cashout-btn').onclick = () => {
+                    players[i-1].balance = 0;
+                    players[i-1].color = null;
+                    players[i-1].name = `Player ${i}`;
+                    input.value = players[i-1].name;
+                    updateUIState();
+                    updateLeaderboard();
+                };
+                
+                container.appendChild(clone);
+            }
+            updatePotUI();
+            updateUIState();
+        }
+
+        function assignColor(playerIdx, color) {
+            if (players[playerIdx].color === color) {
+                players[playerIdx].color = null;
+            } else {
+                const existingIdx = players.findIndex(p => p.color === color);
+                if (existingIdx !== -1) players[existingIdx].color = null;
+                players[playerIdx].color = color;
+            }
+            updateUIState();
+        }
+
+        function updateUIState() {
+            const slots = document.querySelectorAll('.player-slot');
+            slots.forEach((slot, pIdx) => {
+                const dots = slot.querySelectorAll('.color-dot');
+                dots.forEach(dot => {
+                    const color = dot.getAttribute('data-color');
+                    dot.classList.toggle('selected', players[pIdx].color === color);
+                    const isTakenByOther = players.some((p, otherIdx) => p.color === color && otherIdx !== pIdx);
+                    dot.classList.toggle('taken', isTakenByOther);
+                });
+                
+                const balanceVal = slot.querySelector('.player-balance-val');
+                if (balanceVal) balanceVal.innerText = players[pIdx].balance.toLocaleString();
+            });
+            
+            const startBtn = document.getElementById('start-btn');
+            if (startBtn) {
+                const readyCount = players.filter(p => p.color).length;
+                startBtn.disabled = readyCount < 4;
+            }
+            updatePotUI();
+        }
+
+        function updatePotUI() {
+            const buyInInput = document.getElementById('buy-in-amount');
+            const totalPotDisplay = document.getElementById('total-pot-display');
+            const winnerPayoutDisplay = document.getElementById('winner-payout-display');
+            
+            if (!buyInInput || !totalPotDisplay || !winnerPayoutDisplay) return;
+
+            const buyIn = parseInt(buyInInput.value) || 0;
+            const pot = buyIn * 4;
+            const rake = Math.floor(pot * HOUSE_RAKE);
+            const payout = pot - rake;
+            
+            totalPotDisplay.innerText = `$${pot}`;
+            winnerPayoutDisplay.innerText = `$${payout}`;
+        }
+
+        function updateLeaderboard() {
+            const container = document.getElementById('leaderboard-content');
+            if (!container) return;
+
+            container.innerHTML = '';
+            const sorted = [...players].sort((a, b) => b.balance - a.balance);
+            sorted.forEach(p => {
+                const div = document.createElement('div');
+                div.className = 'flex justify-between items-center';
+                div.innerHTML = `
+                    <span class="flex items-center gap-1.5">
+                        <div class="w-1.5 h-1.5 rounded-full" style="background:${COLORS[p.color] || '#475569'}"></div>
+                        ${p.name}
+                    </span>
+                    <span class="text-emerald-400">$${p.balance.toLocaleString()}</span>
+                `;
+                container.appendChild(div);
+            });
+        }
+
+        function spawnKillCloud(x, y) {
+            for (let i = 0; i < 15; i++) killParticles.push(new KillParticle(x, y));
+        }
+
+        function checkRaceStatus() {
+            if (!isRoundActive) return;
+            const remaining = fish.filter(f => f.isContestant);
+            
+            Object.keys(COLORS).forEach(c => {
+                const isAlive = remaining.some(f => f.racerKey === c);
+                const statusDot = document.getElementById(`status-${c}`);
+                if (statusDot) {
+                    statusDot.innerHTML = isAlive 
+                        ? `<span style="color:${COLORS[c]}">${c}</span><br><span class="text-emerald-400">Alive</span>` 
+                        : `<span class="text-slate-600 line-through">${c}</span><br><span class="text-rose-600">Eaten</span>`;
+                }
+            });
+
+            if (remaining.length === 1) {
+                const winnerColor = remaining[0].racerKey;
+                const winnerPlayer = players.find(p => p.color === winnerColor);
+                endRound(winnerPlayer);
+            } else if (remaining.length === 0) {
+                endRound(null); 
+            }
+        }
+
+        function endRound(winner) {
+            if (!isRoundActive) return;
+            isRoundActive = false;
+            
+            const controlPanel = document.getElementById('control-panel');
+            const roundResult = document.getElementById('round-result');
+            const glassUi = document.getElementById('glass-ui');
+            const resultTitle = document.getElementById('result-title');
+            const resultDesc = document.getElementById('result-desc');
+            const resTotalPot = document.getElementById('res-total-pot');
+            const resHouseFee = document.getElementById('res-house-fee');
+            const resNetWin = document.getElementById('res-net-win');
+            const buyInInput = document.getElementById('buy-in-amount');
+
+            if (isMinimized && controlPanel) {
+                isMinimized = false;
+                controlPanel.classList.remove('minimized');
+                document.getElementById('min-icon').style.transform = 'rotate(0deg)';
+            }
+
+            if (roundResult) roundResult.classList.remove('hidden');
+            if (glassUi) glassUi.classList.add('active-round');
+
+            const buyIn = parseInt(buyInInput?.value) || 0;
+            const pot = buyIn * 4;
+            const rake = Math.floor(pot * HOUSE_RAKE);
+            const payout = pot - rake;
+
+            if (winner && resultTitle && resultDesc) {
+                winner.balance += payout;
+                resultTitle.innerText = `${winner.name.toUpperCase()} WINS!`;
+                resultTitle.style.color = COLORS[winner.color];
+                resultDesc.innerText = `VICTORY!`;
+                resultDesc.style.color = COLORS[winner.color];
+                
+                if (resTotalPot) resTotalPot.innerText = `$${pot}`;
+                if (resHouseFee) resHouseFee.innerText = `-$${rake}`;
+                if (resNetWin) resNetWin.innerText = `+$${payout}`;
+                
+                updateLeaderboard();
+                updateUIState();
+            } else if (resultTitle && resultDesc) {
+                resultTitle.innerText = "NO SURVIVORS";
+                resultTitle.className = "text-xs font-black uppercase tracking-[0.2em] mb-1 text-slate-400";
+                resultDesc.innerText = "FISH EATEN";
+                resultDesc.className = "text-2xl font-black uppercase mb-3 text-slate-500";
+            }
+        }
+
+        function resetRaceToBetting() {
+            const raceStatus = document.getElementById('race-status');
+            const roundResult = document.getElementById('round-result');
+            const bettingControls = document.getElementById('betting-controls');
+            const glassUi = document.getElementById('glass-ui');
+
+            if (raceStatus) raceStatus.classList.add('hidden');
+            if (roundResult) roundResult.classList.add('hidden');
+            if (bettingControls) bettingControls.classList.remove('hidden');
+            if (glassUi) glassUi.classList.remove('active-round');
+            fish = [];
+            updateUIState();
+        }
+
+        function startRound() {
+            const buyInInput = document.getElementById('buy-in-amount');
+            const buyIn = parseInt(buyInInput?.value) || 0;
+            if (buyIn <= 0) return;
+            
+            const brokePlayer = players.find(p => p.balance < buyIn);
+            if (brokePlayer) return alert(`${brokePlayer.name} is too broke! Top up wallet or lower buy-in.`);
+
+            players.forEach(p => p.balance -= buyIn);
+            updateLeaderboard();
+            updateUIState();
+
+            isRoundActive = true;
+            document.getElementById('betting-controls')?.classList.add('hidden');
+            document.getElementById('race-status')?.classList.remove('hidden');
+
+            fish = [];
+            killParticles = [];
+            
+            players.forEach(p => {
+                const f = new Fish(Math.random() * width, Math.random() * height, COLORS[p.color]);
+                f.racerKey = p.color;
+                fish.push(f);
+            });
+
+            for (let i = 0; i < 146; i++) fish.push(new Fish(Math.random() * width, Math.random() * height));
+
+            const statusGrid = document.getElementById('status-grid');
+            if (statusGrid) {
+                statusGrid.innerHTML = '';
+                players.forEach(p => {
+                    const div = document.createElement('div');
+                    div.id = `status-${p.color}`;
+                    div.className = "p-2 bg-white/5 rounded text-center";
+                    div.innerHTML = `<span style="color:${COLORS[p.color]}">${p.color}</span><br><span class="text-emerald-400">Alive</span>`;
+                    statusGrid.appendChild(div);
+                });
+            }
+        }
+
+        function resize() { width = canvas.width = window.innerWidth; height = canvas.height = window.innerHeight; }
+
+        function init() {
+            resize(); 
+            fish = []; predators = []; particles = []; killParticles = []; parallaxElements = [];
+            for (let i = 0; i < 80; i++) particles.push(new Particle());
+            for (let i = 0; i < 6; i++) parallaxElements.push(new ParallaxSilhouette(1));
+            for (let i = 0; i < 4; i++) parallaxElements.push(new ParallaxSilhouette(2));
+            for (let i = 0; i < FIXED_PREDATOR_COUNT; i++) predators.push(new Predator(Math.random() * width, Math.random() * height));
+            
+            initPlayerSlots();
+            updateLeaderboard();
+        }
+
+        window.addEventListener('load', () => {
+            init();
+            document.getElementById('buy-in-amount')?.addEventListener('input', updatePotUI);
+            document.getElementById('start-btn')?.addEventListener('click', startRound);
+            document.getElementById('play-again-btn')?.addEventListener('click', resetRaceToBetting);
+            
+            document.getElementById('reset-balance-btn').onclick = () => {
+                players.forEach(p => p.balance = 1000);
+                updateUIState();
+                updateLeaderboard();
+            };
+
+            document.getElementById('minimize-btn').onclick = () => {
+                isMinimized = !isMinimized;
+                document.getElementById('control-panel')?.classList.toggle('minimized', isMinimized);
+                document.getElementById('min-icon').style.transform = isMinimized ? 'rotate(180deg)' : 'rotate(0deg)';
+            };
+
+            animate();
+        });
+
+        function animate() {
+            const grad = ctx.createRadialGradient(width/2, 0, 0, width/2, height, height);
+            grad.addColorStop(0, "#0a192f"); grad.addColorStop(1, "#020617");
+            ctx.fillStyle = grad; ctx.fillRect(0, 0, width, height);
+
+            parallaxElements.forEach(p => { p.update(); p.draw(); });
+            particles.forEach(p => { p.update(); p.draw(); });
+
+            for (let i = killParticles.length - 1; i >= 0; i--) {
+                killParticles[i].update(); killParticles[i].draw();
+                if (killParticles[i].life <= 0) killParticles.splice(i, 1);
+            }
+
+            const liveFishDisplay = document.getElementById('live-fish-val');
+            if (liveFishDisplay) liveFishDisplay.innerText = fish.length;
+            
+            fish.forEach(f => { f.flock(fish, predators); f.edges(); f.update(); f.draw(); });
+            predators.forEach(p => { p.behave(fish, predators); p.edges(); p.update(); p.draw(); });
+
+            requestAnimationFrame(animate);
+        }
+
+        window.onresize = resize;
+    </script>
+</body>
+</html>
